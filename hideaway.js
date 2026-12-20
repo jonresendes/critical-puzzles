@@ -30,7 +30,7 @@ var CHALLENGES = {
   fog:    { name: 'Fog', icon: '🌫️', text: 'Some tiles hide their colour. Tap Lantern, then a grey tile, to see it (40 points). Finding an animal next to fog clears it.' },
   clock:  { name: 'Countdown', icon: '⏳', text: 'Beat the clock. If it runs out you lose a life and get 30 more seconds.' },
   night:  { name: 'Night', icon: '🌙', text: 'Only tiles near your lamp show their colour. Touch the board to move the lamp. The dark lines between colours still show.' },
-  double: { name: 'High stakes', icon: '🎲', text: 'A wrong lift costs two lives, but every point in this den counts double.' },
+  double: { name: 'High stakes', icon: '🎲', text: 'A wrong guess costs two lives, but every point in this den counts double.' },
   bare:   { name: 'Bare paws', icon: '🐾', text: 'No automatic crosses when you find an animal. Cross out tiles yourself.' }
 };
 
@@ -241,7 +241,7 @@ function finishEndless() { // an endless run always ends out of lives; stars for
 /* ---------- Challenge switches in the Difficulty file ---------- */
 function challengeSwitches() {
   var box = document.getElementById('k-tiers'); if (!box) return; var body = box.closest('.fbody'), best = document.getElementById('k-best');
-  var g = document.createElement('div'); g.className = 'group'; g.innerHTML = '<span class="label">Challenges that can come up</span><div class="chips" id="hw-chal"></div><p class="hint" id="hw-chalhint"></p>';
+  var g = document.createElement('div'); g.className = 'group'; g.innerHTML = '<span class="label">Challenges that can come up</span><div class="chips" id="hw-chal"></div><p class="hint" id="hw-chalhint"></p><dl class="hw-chlist" id="hw-chlist"></dl>';
   body.insertBefore(g, best);
   if (!kit.setup.chal) kit.setup.chal = {};
   function draw() { var c = document.getElementById('hw-chal'); c.innerHTML = '';
@@ -249,7 +249,10 @@ function challengeSwitches() {
       b.onclick = function () { kit.setup.chal[k] = !chalOn(k); kit.store('cp-hideaway-setup', kit.setup); draw(); }; c.appendChild(b); });
     var off = Object.keys(CHALLENGES).filter(function (k) { return !chalOn(k); });
     document.getElementById('hw-chalhint').textContent = (off.length === 5 ? 'All challenges off: plain boards only.' : off.length ? 'Switched off: ' + off.map(function (k) { return CHALLENGES[k].name; }).join(', ') + '.' : 'Tap a challenge to switch it off.') +
-      ' Hard always plays without automatic crosses.'; }
+      ' Hard always plays without automatic crosses.';
+    // what each challenge does, dimmed when switched off
+    document.getElementById('hw-chlist').innerHTML = Object.keys(CHALLENGES).map(function (k) { var c = CHALLENGES[k];
+      return '<div class="' + (chalOn(k) ? '' : 'off') + '"><dt>' + c.icon + ' ' + c.name + (chalOn(k) ? '' : ' (off)') + '</dt><dd>' + c.text + '</dd></div>'; }).join(''); }
   draw();
 }
 
