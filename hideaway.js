@@ -239,20 +239,18 @@ function finishEndless() { // an endless run always ends out of lives; stars for
 }
 
 /* ---------- Challenge switches in the Difficulty file ---------- */
-function challengeSwitches() {
+function challengeSwitches() { // one card per challenge: its description, and tapping it switches the challenge on or off
   var box = document.getElementById('k-tiers'); if (!box) return; var body = box.closest('.fbody'), best = document.getElementById('k-best');
-  var g = document.createElement('div'); g.className = 'group'; g.innerHTML = '<span class="label">Challenges that can come up</span><div class="chips" id="hw-chal"></div><p class="hint" id="hw-chalhint"></p><dl class="hw-chlist" id="hw-chlist"></dl>';
+  var g = document.createElement('div'); g.className = 'group'; g.innerHTML = '<span class="label">Challenges that can come up</span><p class="hint" id="hw-chalhint"></p><div class="hw-chlist" id="hw-chlist"></div>';
   body.insertBefore(g, best);
   if (!kit.setup.chal) kit.setup.chal = {};
-  function draw() { var c = document.getElementById('hw-chal'); c.innerHTML = '';
-    Object.keys(CHALLENGES).forEach(function (k) { var b = document.createElement('button'); b.type = 'button'; b.textContent = CHALLENGES[k].icon + ' ' + CHALLENGES[k].name; b.setAttribute('aria-pressed', String(chalOn(k)));
-      b.onclick = function () { kit.setup.chal[k] = !chalOn(k); kit.store('cp-hideaway-setup', kit.setup); draw(); }; c.appendChild(b); });
+  function draw() { var list = document.getElementById('hw-chlist'); list.innerHTML = '';
+    Object.keys(CHALLENGES).forEach(function (k) { var c = CHALLENGES[k], on = chalOn(k), b = document.createElement('button'); b.type = 'button'; b.className = 'hw-ch' + (on ? '' : ' off');
+      b.setAttribute('aria-pressed', String(on));
+      b.innerHTML = '<span class="hw-chhead"><b>' + c.icon + ' ' + c.name + '</b><span class="hw-sw2">' + (on ? 'On' : 'Off') + '</span></span><span class="hw-chtext">' + c.text + '</span>';
+      b.onclick = function () { kit.setup.chal[k] = !chalOn(k); kit.store('cp-hideaway-setup', kit.setup); draw(); }; list.appendChild(b); });
     var off = Object.keys(CHALLENGES).filter(function (k) { return !chalOn(k); });
-    document.getElementById('hw-chalhint').textContent = (off.length === 5 ? 'All challenges off: plain boards only.' : off.length ? 'Switched off: ' + off.map(function (k) { return CHALLENGES[k].name; }).join(', ') + '.' : 'Tap a challenge to switch it off.') +
-      ' Hard always plays without automatic crosses.';
-    // what each challenge does, dimmed when switched off
-    document.getElementById('hw-chlist').innerHTML = Object.keys(CHALLENGES).map(function (k) { var c = CHALLENGES[k];
-      return '<div class="' + (chalOn(k) ? '' : 'off') + '"><dt>' + c.icon + ' ' + c.name + (chalOn(k) ? '' : ' (off)') + '</dt><dd>' + c.text + '</dd></div>'; }).join(''); }
+    document.getElementById('hw-chalhint').textContent = 'Tap a challenge to switch it on or off.' + (off.length === 5 ? ' All off: plain boards only.' : '') + ' Hard always plays without automatic crosses.'; }
   draw();
 }
 
