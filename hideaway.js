@@ -1,5 +1,5 @@
 /* Hideaway. Animals hide under the tiles of a coloured grid: exactly one in every row, every column and
-   every colour, and no two touching, not even at a corner. Lift a tile to look under it. A wrong lift costs a
+   every colour, and no two touching, not even at a corner. Tap a tile to mark it; double-tap to guess an animal beneath it. A wrong guess costs a
    life. A run is twelve dens that grow and get harder, with challenges mixed in; lose every life and it is over.
    Boards come from hideaway-gen.js, fresh every time, each with one answer reachable by reasoning alone. */
 (function () {
@@ -30,7 +30,7 @@ var CHALLENGES = {
   fog:    { name: 'Fog', icon: '🌫️', text: 'Some tiles hide their colour. Tap Lantern, then a grey tile, to see it (40 points). Finding an animal next to fog clears it.' },
   clock:  { name: 'Countdown', icon: '⏳', text: 'Beat the clock. If it runs out you lose a life and get 30 more seconds.' },
   night:  { name: 'Night', icon: '🌙', text: 'Only tiles near your lamp show their colour. Touch the board to move the lamp. The dark lines between colours still show.' },
-  double: { name: 'High stakes', icon: '🎲', text: 'A wrong lift costs two lives, but every point in this den counts double.' },
+  double: { name: 'High stakes', icon: '🎲', text: 'A wrong guess costs two lives, but every point in this den counts double.' },
   bare:   { name: 'Bare paws', icon: '🐾', text: 'No automatic crosses when you find an animal. Cross out tiles yourself.' }
 };
 
@@ -149,11 +149,11 @@ function startLevel(level) {
   var of = endless() ? '' : ' of ' + LEVELS;
   if (level === 1) kit.note('Den 1' + of + ' · ' + N + '×' + N, rulesHTML() + chHTML(fresh));
   else if (fresh.length || N !== lv.prevN) kit.note('Den ' + level + of + ' · ' + N + '×' + N, (N !== lv.prevN ? '<p>The grid grows to ' + N + '×' + N + ': ' + N + ' animals to find.</p>' : '') + chHTML(fresh));
-  kit.say('Den ' + level + ' · ' + N + '×' + N + (names.length ? ' · ' + names.join(', ') : '') + '.' + (names.length ? '' : ' Tap once for ✕, tap again to lift.'));
+  kit.say('Den ' + level + ' · ' + N + '×' + N + (names.length ? ' · ' + names.join(', ') : '') + '.' + (names.length ? '' : ' Tap for ✕, double-tap to guess an animal.'));
 }
 function rulesHTML() { return '<p>One animal hides in <b>every row</b>, <b>every column</b> and <b>every colour</b>. No two animals touch, <b>not even at a corner</b>.</p>' +
-  '<p><b>Tap once</b> to put a ✕ on a tile you have ruled out. It is free. Drag across tiles to cross out several, or start a drag on a ✕ to clear them. Undo takes marks back.</p>' +
-  '<p><b>Tap a ✕ again</b> to lift the tile and look under it. A wrong lift costs a life.</p>' +
+  '<p><b>Tap</b> a tile to put a ✕ on it, for a tile you think is empty. It is free. Drag across tiles to cross out several, or start a drag on a ✕ to clear them. Undo takes marks back.</p>' +
+  '<p><b>Double-tap</b> a tile to guess an animal is hiding beneath it. The tile lifts: a wrong guess costs a life. (Tapping a tile that already has a ✕ also lifts it.)</p>' +
   '<p class="small">' + (endless() ? 'Endless: a fresh 10×10 board every round, all the same difficulty. You have ' + run.lives + ' lives for the whole run. How many boards can you clear?' :
     'You have ' + run.lives + ' lives for the whole run of ' + LEVELS + ' dens.') + ' A den with no mistakes earns one back.</p>'; }
 function chHTML(list) { if (!list.length) return ''; return list.map(function (k) { var c = CHALLENGES[k]; return '<p class="cluebox"><b>' + c.icon + ' ' + c.name + '.</b> ' + c.text + '</p>'; }).join(''); }
@@ -184,7 +184,7 @@ function found(i) {
 function wrong(i) {
   lv.state[i] = CELL.WRONG; lv.streak = 0; lv.mistakes++; run.mistakes++; paint(i); kit.fx('deny'); kit.buzz([30, 40, 30]);
   var cost = lv.ch.double ? 2 : 1; shake();
-  loseLife(cost, 'Nothing under that one.');
+  loseLife(cost, 'Wrong guess: nothing under that one.');
 }
 function loseLife(n, why) {
   run.lives = Math.max(0, run.lives - n); stats();
@@ -241,7 +241,7 @@ function finishEndless() { // an endless run always ends out of lives; stars for
 /* ---------- Challenge switches in the Difficulty file ---------- */
 function challengeSwitches() {
   var box = document.getElementById('k-tiers'); if (!box) return; var body = box.closest('.fbody'), best = document.getElementById('k-best');
-  var g = document.createElement('div'); g.className = 'group'; g.innerHTML = '<span class="label">Challenges that can come up</span><div class="chips" id="hw-chal"></div><p class="hint" id="hw-chalhint"></p>';
+  var g = document.createElement('div'); g.className = 'group'; g.innerHTML = '<span class="label">Challenges that can come up</span><div class="chips" id="hw-chal"></div><p class="hint" id="hw-chalhint"></p><dl class="hw-chlist" id="hw-chlist"></dl>';
   body.insertBefore(g, best);
   if (!kit.setup.chal) kit.setup.chal = {};
   function draw() { var c = document.getElementById('hw-chal'); c.innerHTML = '';
@@ -249,7 +249,10 @@ function challengeSwitches() {
       b.onclick = function () { kit.setup.chal[k] = !chalOn(k); kit.store('cp-hideaway-setup', kit.setup); draw(); }; c.appendChild(b); });
     var off = Object.keys(CHALLENGES).filter(function (k) { return !chalOn(k); });
     document.getElementById('hw-chalhint').textContent = (off.length === 5 ? 'All challenges off: plain boards only.' : off.length ? 'Switched off: ' + off.map(function (k) { return CHALLENGES[k].name; }).join(', ') + '.' : 'Tap a challenge to switch it off.') +
-      ' Hard always plays without automatic crosses.'; }
+      ' Hard always plays without automatic crosses.';
+    // what each challenge does, dimmed when switched off
+    document.getElementById('hw-chlist').innerHTML = Object.keys(CHALLENGES).map(function (k) { var c = CHALLENGES[k];
+      return '<div class="' + (chalOn(k) ? '' : 'off') + '"><dt>' + c.icon + ' ' + c.name + (chalOn(k) ? '' : ' (off)') + '</dt><dd>' + c.text + '</dd></div>'; }).join(''); }
   draw();
 }
 
@@ -276,7 +279,7 @@ function give(st) {
   var cells = st.place !== undefined ? [st.place] : st.clear, fogged = cells.some(function (c) { return lv.fog[c]; });
   cells.forEach(function (c) { lv.fog[c] = 0; }); if (fogged) drawBorders();
   if (st.place !== undefined) { pulse = { cells: [st.place], t: 0 }; paintAll();
-    kit.say('Hint (−' + cost + '): ' + (st.unit.kind === 'reg' ? 'the lit colour' : unitName(st.unit)) + ' has only one place left. Tap the glowing tile twice to lift it.'); return; }
+    kit.say('Hint (−' + cost + '): ' + (st.unit.kind === 'reg' ? 'the lit colour' : unitName(st.unit)) + ' has only one place left. Double-tap the glowing tile.'); return; }
   var batch = []; cells.forEach(function (c) { if (lv.state[c] === CELL.EMPTY) { batch.push([c, CELL.EMPTY]); lv.state[c] = CELL.MARK; } }); if (batch.length) undo.push(batch);
   pulse = { cells: cells, t: 0 }; paintAll(); stats();
   var why = st.level === 2 ? (st.unit.kind === 'reg' ? 'every free tile of one colour sits in ' + unitName(st.into) + ', so the rest of ' + unitName(st.into) + ' is empty.' : 'every free tile of ' + unitName(st.unit) + ' is the same colour, so the rest of that colour is empty.')
@@ -298,8 +301,8 @@ window.__hideaway = { get lv() { return lv; }, get run() { return run; }, get me
 /* ---------- The kit ---------- */
 window.CPKit.start({
   id: 'hideaway', name: ['Hide', 'away'], startLabel: 'Start a run', nextLabel: 'New run', env: 'forest', mat: 'plastic', matLabel: 'Tiles', lookName: 'The tiles', mats: window.CPKit.MATS,
-  lede: 'Animals hide under the tiles: one in every row, every column and every colour, and none touching. Tap once to cross a tile out, tap it again to lift it. Every wrong lift costs a life.',
-  aria: 'A grid of coloured tiles with animals hidden underneath. Tap a tile to lift or mark it. Drag beside the grid to look around, pinch to zoom.',
+  lede: 'Animals hide under the tiles: one in every row, every column and every colour, and none touching. Tap a tile to mark it with an ✕. Double-tap to guess an animal is beneath it. Every wrong guess costs a life.',
+  aria: 'A grid of coloured tiles with animals hidden underneath. Tap a tile to mark it with an ✕, double-tap to guess an animal beneath it. Drag beside the grid to look around, pinch to zoom.',
   tiers: TIERS,
   extras: [
     { key: 'auto', label: 'Automatic crosses', file: 'tier', list: [['on', 'On'], ['off', 'Off']], def: 'on',
