@@ -40,7 +40,7 @@ var COLORS = [0x9c6b48, 0xf0d36b, 0x5a6fa8, 0x4fb0a6, 0xf5a9c6, 0xe8962f, 0xc06a
 var FOG = 0xb4b1c2;
 
 /* ---------- State ---------- */
-var run, lv, tiles = [], meshes = [], board, borders, undo = [], mode = 'lift', lantern = false, pulse = null, busy = 0, lamp = { x: 0, z: 0 };
+var run, lv, tiles = [], meshes = [], board, borders, undo = [], lantern = false, pulse = null, busy = 0, lamp = { x: 0, z: 0 };
 var CELL = { EMPTY: 0, MARK: 1, WRONG: 2, FOUND: 3, AUTO: 4 };
 
 function tier() { return TIERS[kit.setup.tier]; }
@@ -112,7 +112,6 @@ function legend() {
   if (!lv || lv.demo) return;
   var html = '<div class="hw-legend" aria-label="Colours and their animals">' + lv.colors.map(function (c, g) { var f = lv.found[g] !== undefined;
       return '<span class="hw-sw' + (f ? ' got' : '') + '" style="--c:#' + ('00000' + c.toString(16)).slice(-6) + '" title="' + (f ? 'Found' : 'Still hidden') + '">' + (f ? lv.animals[g] : '') + '</span>'; }).join('') + '</div><div class="sep"></div>' +
-    '<button type="button" data-act="lift" aria-pressed="' + (mode === 'lift') + '">⬆ Lift</button><button type="button" data-act="mark" aria-pressed="' + (mode === 'mark') + '">✕ Mark</button>' +
     (lv.ch.fog ? '<button type="button" data-act="lantern" aria-pressed="' + lantern + '">🏮 Lantern</button>' : '');
   kit.pad(html);
 }
@@ -137,15 +136,16 @@ function startLevel(level) {
   lv.sol = new Uint8Array(N * N); b.cols.forEach(function (c, y) { lv.sol[y * N + c] = 1; });
   if (lv.ch.fog) { var free = []; for (var i = 0; i < N * N; i++) free.push(i); kit.shuffle(free).slice(0, Math.round(N * N * 0.22)).forEach(function (i) { lv.fog[i] = 1; }); }
   if (lv.ch.clock) lv.timeLeft = Math.round(N * N * 1.7 + 25);
-  run.N = N; mode = 'lift'; lantern = false; build(b); kit.restartClock(); stats();
+  run.N = N; lantern = false; build(b); kit.restartClock(); stats();
   var names = Object.keys(lv.ch).map(function (k) { return CHALLENGES[k].icon + ' ' + CHALLENGES[k].name; });
   var fresh = Object.keys(lv.ch).filter(function (k) { return !(kit.setup.tier === 'H' && k === 'bare' && level > 1); });
   if (level === 1) kit.note('Den 1 of ' + LEVELS + ' · ' + N + '×' + N, rulesHTML() + chHTML(fresh));
   else if (fresh.length || N !== lv.prevN) kit.note('Den ' + level + ' of ' + LEVELS + ' · ' + N + '×' + N, (N !== lv.prevN ? '<p>The grid grows to ' + N + '×' + N + ': ' + N + ' animals to find.</p>' : '') + chHTML(fresh));
-  kit.say('Den ' + level + ' · ' + N + '×' + N + (names.length ? ' · ' + names.join(', ') : '') + '.' + (names.length ? '' : ' Lift a tile where an animal must be.'));
+  kit.say('Den ' + level + ' · ' + N + '×' + N + (names.length ? ' · ' + names.join(', ') : '') + '.' + (names.length ? '' : ' Tap once for ✕, tap again to lift.'));
 }
 function rulesHTML() { return '<p>One animal hides in <b>every row</b>, <b>every column</b> and <b>every colour</b>. No two animals touch, <b>not even at a corner</b>.</p>' +
-  '<p><b>⬆ Lift</b> a tile to look under it. A wrong lift costs a life. <b>✕ Mark</b> tiles you have ruled out, for free; drag to mark several.</p>' +
+  '<p><b>Tap once</b> to put a ✕ on a tile you have ruled out. It is free. Drag across tiles to cross out several, or start a drag on a ✕ to clear them. Undo takes marks back.</p>' +
+  '<p><b>Tap a ✕ again</b> to lift the tile and look under it. A wrong lift costs a life.</p>' +
   '<p class="small">You have ' + run.lives + ' lives for the whole run of ' + LEVELS + ' dens. A den with no mistakes earns one back.</p>'; }
 function chHTML(list) { if (!list.length) return ''; return list.map(function (k) { var c = CHALLENGES[k]; return '<p class="cluebox"><b>' + c.icon + ' ' + c.name + '.</b> ' + c.text + '</p>'; }).join(''); }
 
@@ -154,7 +154,6 @@ function lift(i) {
   if (busy || kit.isOver()) return; var s = lv.state[i];
   if (s === CELL.FOUND || s === CELL.WRONG) return;
   if (s === CELL.AUTO) { kit.say('No animal can be there: it touches or lines up with one you found.'); kit.fx('deny'); return; }
-  if (s === CELL.MARK) { kit.say('You marked that tile empty. Clear the mark with ✕ Mark first.'); kit.fx('deny'); return; }
   var t = tiles[i], good = !!lv.sol[i]; busy++; kit.hit(kit.setup.mat, 0.4, 1.1); kit.buzz(6);
   kit.tween(0.5, function (e, k) { t.g.position.y = TILE_Y + Math.sin(k * Math.PI) * 0.9; t.g.rotation.x = e * Math.PI * 2; }, function () {
     t.g.position.y = TILE_Y; t.g.rotation.x = 0; busy--; kit.hit(kit.setup.mat, 0.6);
@@ -243,7 +242,7 @@ function give(st) {
   var cells = st.place !== undefined ? [st.place] : st.clear, fogged = cells.some(function (c) { return lv.fog[c]; });
   cells.forEach(function (c) { lv.fog[c] = 0; }); if (fogged) drawBorders();
   if (st.place !== undefined) { pulse = { cells: [st.place], t: 0 }; paintAll();
-    kit.say('Hint (−' + cost + '): ' + (st.unit.kind === 'reg' ? 'the lit colour' : unitName(st.unit)) + ' has only one place left. Lift the glowing tile.'); return; }
+    kit.say('Hint (−' + cost + '): ' + (st.unit.kind === 'reg' ? 'the lit colour' : unitName(st.unit)) + ' has only one place left. Tap the glowing tile twice to lift it.'); return; }
   var batch = []; cells.forEach(function (c) { if (lv.state[c] === CELL.EMPTY) { batch.push([c, CELL.EMPTY]); lv.state[c] = CELL.MARK; } }); if (batch.length) undo.push(batch);
   pulse = { cells: cells, t: 0 }; paintAll(); stats();
   var why = st.level === 2 ? (st.unit.kind === 'reg' ? 'every free tile of one colour sits in ' + unitName(st.into) + ', so the rest of ' + unitName(st.into) + ' is empty.' : 'every free tile of ' + unitName(st.unit) + ' is the same colour, so the rest of that colour is empty.')
@@ -260,12 +259,12 @@ function demo() {
   lv.state[2 * 6 + ((b.cols[2] + 3) % 6)] = lv.state[2 * 6 + ((b.cols[2] + 3) % 6)] || CELL.WRONG; paintAll();
 }
 
-window.__hideaway = { get lv() { return lv; }, get run() { return run; }, get meshes() { return meshes; }, get mode() { return mode; }, get busy() { return busy; }, jump: function (l) { run.level = l; startLevel(l); } };
+window.__hideaway = { get lv() { return lv; }, get run() { return run; }, get meshes() { return meshes; }, get busy() { return busy; }, jump: function (l) { run.level = l; startLevel(l); } };
 
 /* ---------- The kit ---------- */
 window.CPKit.start({
   id: 'hideaway', name: ['Hide', 'away'], startLabel: 'Start a run', nextLabel: 'New run', env: 'forest', mat: 'plastic', matLabel: 'Tiles', lookName: 'The tiles', mats: window.CPKit.MATS,
-  lede: 'Animals hide under the tiles: one in every row, every column and every colour, and none touching. Lift where one must be. Every wrong lift costs a life.',
+  lede: 'Animals hide under the tiles: one in every row, every column and every colour, and none touching. Tap once to cross a tile out, tap it again to lift it. Every wrong lift costs a life.',
   aria: 'A grid of coloured tiles with animals hidden underneath. Tap a tile to lift or mark it. Drag beside the grid to look around, pinch to zoom.',
   tiers: TIERS,
   extras: [
@@ -284,27 +283,32 @@ window.CPKit.start({
     startLevel(1);
   },
   button: function (id) {
-    if (busy && id !== 'lift' && id !== 'mark') return;
-    if (id === 'lift' || id === 'mark') { mode = id; lantern = false; legend(); kit.say(id === 'lift' ? 'Lift: tap a tile to look under it.' : 'Mark: tap or drag across tiles to cross them out. Free.'); }
+    if (busy) return;
     if (id === 'lantern') { lantern = !lantern; legend(); kit.say(lantern ? 'Lantern lit: tap a grey tile to see its colour (−40).' : 'Lantern put away.'); }
     if (id === 'hint') hint();
     if (id === 'undo' && undo.length) { var b = undo.pop(); b.forEach(function (u) { if (lv.state[u[0]] === CELL.MARK || lv.state[u[0]] === CELL.EMPTY) lv.state[u[0]] = u[1]; paint(u[0]); }); stats(); kit.say('Marks taken back.'); }
   },
   pick: function (ray) {
     var h = kit.hits(meshes); if (!h.length) return null; var i = h[0].object.userData.cell, p = cellPos(lv.N, i); lamp.x = p[0]; lamp.z = p[1];
-    if (mode !== 'mark' || lantern) return null;
+    if (lantern) return null;
     var st = lv.state[i]; if (st !== CELL.EMPTY && st !== CELL.MARK) return { end: function () {} };
-    var on = st === CELL.EMPTY, batch = []; setMark(i, on, batch);
-    return { move: function () { var hh = kit.hits(meshes); if (!hh.length) return; var j = hh[0].object.userData.cell, q = cellPos(lv.N, j); lamp.x = q[0]; lamp.z = q[1]; if (setMark(j, on, batch)) kit.buzz(3); },
+    // a tap is handled in tap(); a drag that leaves this tile crosses out (or, started on a cross, clears) every tile it passes
+    var on = st === CELL.EMPTY, batch = [], started = false;
+    return { move: function () { var hh = kit.hits(meshes); if (!hh.length) return; var j = hh[0].object.userData.cell, q = cellPos(lv.N, j); lamp.x = q[0]; lamp.z = q[1];
+        if (j !== i && !started) { started = true; setMark(i, on, batch); } if (started && setMark(j, on, batch)) kit.buzz(3); },
       end: function () { if (batch.length) { undo.push(batch); stats(); } } };
   },
   tap: function () {
     var h = kit.hits(meshes); if (!h.length) return false; var i = h[0].object.userData.cell;
     if (lantern) { if (!lv.fog[i]) { kit.say('That tile is not fogged.'); return true; } lv.fog[i] = 0; lv.lanterns++; lantern = false; addScore(-40); drawBorders(); paint(i); legend(); kit.fx('ding'); kit.say('The lantern shows its colour (−40).'); return true; }
-    if (mode === 'lift') lift(i);
+    if (busy) return true;
+    var st = lv.state[i];
+    if (st === CELL.EMPTY) { var batch = []; if (setMark(i, true, batch)) { undo.push(batch); stats(); kit.buzz(4); } return true; }
+    if (st === CELL.MARK) { lift(i); return true; }
+    if (st === CELL.AUTO) { kit.say('No animal can be there: it touches or lines up with one you found.'); kit.fx('deny'); }
     return true;
   },
-  key: function (k) { if (k === 'm') { this.button(mode === 'lift' ? 'mark' : 'lift'); return true; } if (k === 'h') { this.button('hint'); return true; } if (k === 'z' || k === 'u') { this.button('undo'); return true; } return false; },
+  key: function (k) { if (k === 'h') { this.button('hint'); return true; } if (k === 'z' || k === 'u') { this.button('undo'); return true; } return false; },
   frame: function (dt, live) {
     if (!lv || !tiles.length) return;
     var noteOpen = !document.getElementById('note').hidden;
@@ -322,6 +326,6 @@ window.CPKit.start({
       pulse.cells.forEach(function (c) { var m = tiles[c] && tiles[c].m.material; if (!m) return; m.emissive.setHex(on ? 0xf0b03a : 0); m.emissiveIntensity = on ? 0.35 + 0.35 * Math.sin(pulse.t * 8) : 0; });
       if (!on) pulse = null; }
   },
-  context: function () { return lv && { level: run.level, score: run.score, lives: run.lives, N: lv.N, rating: lv.rating, ch: lv.ch, mode: mode, state: Array.prototype.slice.call(lv.state), reg: Array.prototype.slice.call(lv.reg) }; }
+  context: function () { return lv && { level: run.level, score: run.score, lives: run.lives, N: lv.N, rating: lv.rating, ch: lv.ch, state: Array.prototype.slice.call(lv.state), reg: Array.prototype.slice.call(lv.reg) }; }
 });
 })();
