@@ -14,11 +14,15 @@ var TIERS = {
   M: { name: 'Medium', lives: 3, max: 5, startN: 6, chFrom: 3, hint: 120, mult: 1.5, auto: true,
        logic: function (l) { return l <= 3 ? [2, 2] : l <= 8 ? [2, 3] : [3, 4]; } },
   H: { name: 'Hard', lives: 3, max: 4, startN: 7, chFrom: 2, hint: 250, mult: 2, auto: false,
-       logic: function (l) { return l <= 4 ? [3, 3] : l <= 9 ? [3, 4] : [4, 4]; } }
+       logic: function (l) { return l <= 4 ? [3, 3] : l <= 9 ? [3, 4] : [4, 4]; } },
+  X: { name: 'Endless 10×10', endless: true, lives: 3, max: 5, startN: 10, chFrom: 1, hint: 150, mult: 1.5, auto: true,
+       logic: function () { return [2, 3]; } }
 };
+function endless() { return !!tier().endless; }
 var hi = (function () { try { return JSON.parse(localStorage.getItem('cp-hideaway-hi')) || {}; } catch (e) { return {}; } })();
 Object.keys(TIERS).forEach(function (k) { var t = TIERS[k];
-  Object.defineProperty(t, 'blurb', { get: function () { var a = t.startN, b = Math.min(10, t.startN + 3);
+  Object.defineProperty(t, 'blurb', { get: function () { if (t.endless) return 'A new 10×10 board every round, all the same difficulty, for as long as your ' + t.lives + ' lives last. A board with no mistakes earns a life back.' +
+      (hi[k] ? ' Highest score: ' + hi[k] + (hi.Xn ? ', most boards: ' + hi.Xn : '') + '.' : ''); var a = t.startN, b = Math.min(10, t.startN + 3);
     return LEVELS + ' dens from ' + a + '×' + a + ' to ' + b + '×' + b + '. ' + t.lives + ' lives' + (k === 'H' ? ', no automatic crosses' : '') + '. Challenges from den ' + t.chFrom + '.' +
       (hi[k] ? ' Highest score: ' + hi[k] + '.' : ''); } }); });
 
@@ -47,7 +51,7 @@ function tier() { return TIERS[kit.setup.tier]; }
 function autoOn() { return tier().auto && kit.setup.auto === 'on' && !(lv && lv.ch.bare); }
 function mult() { return tier().mult * (lv && lv.ch.double ? 2 : 1); }
 function hearts() { return run.lives > 0 ? new Array(run.lives + 1).join('♥') : '0'; }
-function stats() { kit.stat('level', run.level + '/' + LEVELS); kit.stat('score', run.score); kit.stat('lives', hearts());
+function stats() { kit.stat('level', endless() ? run.level : run.level + '/' + LEVELS); kit.stat('score', run.score); kit.stat('lives', hearts());
   kit.stat('time', !lv || lv.demo ? '0:00' : lv.ch.clock ? kit.clock(lv.timeLeft) : kit.clock(lv.secs)); var u = kit.button('undo'); if (u) u.disabled = !undo.length; }
 function addScore(n) { run.score = Math.max(0, run.score + Math.round(n)); stats(); }
 
@@ -120,16 +124,19 @@ function legend() {
 function pickChallenges(level) {
   var t = tier(), ch = {}; if (kit.setup.tier === 'H') ch.bare = true;
   if (level < t.chFrom) return ch;
-  var r = Math.random(), n = level === LEVELS ? 2 : level - t.chFrom < 2 ? (r < 0.6 ? 1 : 0) : level >= LEVELS - 3 ? (r < 0.45 ? 2 : 1) : (r < 0.15 ? 0 : r < 0.85 ? 1 : 2);
+  var r = Math.random(), n = t.endless ? (r < 0.45 ? 0 : r < 0.9 ? 1 : 2)
+    : level === LEVELS ? 2 : level - t.chFrom < 2 ? (r < 0.6 ? 1 : 0) : level >= LEVELS - 3 ? (r < 0.45 ? 2 : 1) : (r < 0.15 ? 0 : r < 0.85 ? 1 : 2);
   var pool = ['fog', 'clock', 'night', 'double']; if (kit.setup.tier !== 'H' && autoSetting()) pool.push('bare');
+  pool = pool.filter(function (c) { return chalOn(c); }); // only the challenges switched on in setup
   kit.shuffle(pool);
   for (var k = 0; k < pool.length && n > 0; k++) { var c = pool[k]; if ((c === 'fog' && ch.night) || (c === 'night' && ch.fog)) continue; ch[c] = true; n--; }
   return ch;
 }
+function chalOn(c) { var m = kit.setup.chal; return !m || m[c] !== false; }
 function autoSetting() { return tier().auto && kit.setup.auto === 'on'; }
 
 function startLevel(level) {
-  var t = tier(), N = Math.min(10, t.startN + Math.floor((level - 1) / 3)), lg = t.logic(level), b = GEN.make(N, lg[0], lg[1]);
+  var t = tier(), N = t.endless ? 10 : Math.min(10, t.startN + Math.floor((level - 1) / 3)), lg = t.logic(level), b = GEN.make(N, lg[0], lg[1]);
   var animals = kit.shuffle(ANIMALS[kit.setup.zoo].slice()).slice(0, N), colors = kit.shuffle(COLORS.slice()).slice(0, N);
   lv = { N: N, reg: b.reg, cols: b.cols, rating: b.level, animals: animals, colors: colors, state: new Uint8Array(N * N), fog: new Uint8Array(N * N), found: {},
          ch: pickChallenges(level), mistakes: 0, streak: 0, hints: 0, lanterns: 0, timeLeft: 0, secs: 0, prevN: run.N };
@@ -138,15 +145,17 @@ function startLevel(level) {
   if (lv.ch.clock) lv.timeLeft = Math.round(N * N * 1.7 + 25);
   run.N = N; lantern = false; build(b); kit.restartClock(); stats();
   var names = Object.keys(lv.ch).map(function (k) { return CHALLENGES[k].icon + ' ' + CHALLENGES[k].name; });
-  var fresh = Object.keys(lv.ch).filter(function (k) { return !(kit.setup.tier === 'H' && k === 'bare' && level > 1); });
-  if (level === 1) kit.note('Den 1 of ' + LEVELS + ' · ' + N + '×' + N, rulesHTML() + chHTML(fresh));
-  else if (fresh.length || N !== lv.prevN) kit.note('Den ' + level + ' of ' + LEVELS + ' · ' + N + '×' + N, (N !== lv.prevN ? '<p>The grid grows to ' + N + '×' + N + ': ' + N + ' animals to find.</p>' : '') + chHTML(fresh));
+  var fresh = Object.keys(lv.ch).filter(function (k) { return !run.seen[k]; }); fresh.forEach(function (k) { run.seen[k] = 1; }); // explain each challenge the first time it comes up in a run
+  var of = endless() ? '' : ' of ' + LEVELS;
+  if (level === 1) kit.note('Den 1' + of + ' · ' + N + '×' + N, rulesHTML() + chHTML(fresh));
+  else if (fresh.length || N !== lv.prevN) kit.note('Den ' + level + of + ' · ' + N + '×' + N, (N !== lv.prevN ? '<p>The grid grows to ' + N + '×' + N + ': ' + N + ' animals to find.</p>' : '') + chHTML(fresh));
   kit.say('Den ' + level + ' · ' + N + '×' + N + (names.length ? ' · ' + names.join(', ') : '') + '.' + (names.length ? '' : ' Tap once for ✕, tap again to lift.'));
 }
 function rulesHTML() { return '<p>One animal hides in <b>every row</b>, <b>every column</b> and <b>every colour</b>. No two animals touch, <b>not even at a corner</b>.</p>' +
   '<p><b>Tap once</b> to put a ✕ on a tile you have ruled out. It is free. Drag across tiles to cross out several, or start a drag on a ✕ to clear them. Undo takes marks back.</p>' +
   '<p><b>Tap a ✕ again</b> to lift the tile and look under it. A wrong lift costs a life.</p>' +
-  '<p class="small">You have ' + run.lives + ' lives for the whole run of ' + LEVELS + ' dens. A den with no mistakes earns one back.</p>'; }
+  '<p class="small">' + (endless() ? 'Endless: a fresh 10×10 board every round, all the same difficulty. You have ' + run.lives + ' lives for the whole run. How many boards can you clear?' :
+    'You have ' + run.lives + ' lives for the whole run of ' + LEVELS + ' dens.') + ' A den with no mistakes earns one back.</p>'; }
 function chHTML(list) { if (!list.length) return ''; return list.map(function (k) { var c = CHALLENGES[k]; return '<p class="cluebox"><b>' + c.icon + ' ' + c.name + '.</b> ' + c.text + '</p>'; }).join(''); }
 
 /* ---------- Playing ---------- */
@@ -193,11 +202,11 @@ function showAnimal(i, opacity) {
 function clearLevel() {
   if (kit.isOver()) return;
   var N = lv.N, secs = lv.secs, m = mult(), nch = Object.keys(lv.ch).length, par = N * N * 1.3;
-  var clear = Math.round(200 * run.level * (1 + 0.25 * nch) * m), time = Math.round(Math.max(0, par - secs) * 4 * m), perfect = lv.mistakes === 0 ? Math.round(300 * m) : 0;
+  var clear = Math.round(200 * (endless() ? 8 : run.level) * (1 + 0.25 * nch) * m), time = Math.round(Math.max(0, par - secs) * 4 * m), perfect = lv.mistakes === 0 ? Math.round(300 * m) : 0;
   var lifeBack = perfect && run.lives < tier().max; if (lifeBack) run.lives++;
   addScore(clear + time + perfect); run.cleared++; if (!lv.mistakes) run.perfect++;
   kit.fx('win');
-  if (run.level >= LEVELS) { finishRun(true); return; }
+  if (!endless() && run.level >= LEVELS) { finishRun(true); return; }
   var rows = [['Den cleared', '+' + clear], ['Time bonus', time ? '+' + time + ' (' + kit.clock(secs) + ')' : 'none (' + kit.clock(secs) + ')'], ['No mistakes', perfect ? '+' + perfect : '—'], ['Hints used', lv.hints], ['Score', run.score], ['Lives', hearts()]];
   var body = '<dl class="hw-dl">' + rows.map(function (r) { return '<dt>' + r[0] + '</dt><dd>' + r[1] + '</dd>'; }).join('') + '</dl>' + (lifeBack ? '<p class="cluebox"><b>♥ A life back</b> for a den with no mistakes.</p>' : '');
   run.level++; startLevel(run.level);
@@ -211,12 +220,37 @@ function gameOver() {
   finishRun(false);
 }
 function finishRun(won) {
+  if (endless()) return finishEndless();
   var k = kit.setup.tier, better = !hi[k] || run.score > hi[k]; if (better) { hi[k] = run.score; kit.store('cp-hideaway-hi', hi); }
   var stars = !won ? 0 : run.mistakes === 0 ? 3 : run.lives >= Math.ceil(tier().lives / 2) ? 2 : 1;
   kit.finish({ won: won, stars: stars, title: won ? 'Every den cleared' : 'Out of lives',
     text: won ? (stars === 3 ? 'Twelve dens without a single wrong lift.' : 'All twelve dens found, with ' + run.lives + (run.lives === 1 ? ' life' : ' lives') + ' to spare.') : 'The run ended in den ' + run.level + ' of ' + LEVELS + '. The animals you missed are showing.',
     stats: [['Score', run.score + (better ? ' (highest)' : '')], ['Dens cleared', run.cleared + ' of ' + LEVELS], ['Perfect dens', run.perfect], ['Wrong lifts', run.mistakes], ['Highest score, ' + tier().name, hi[k]]],
     best: won ? { value: run.score, label: 'Best finished run' } : null });
+}
+
+function finishEndless() { // an endless run always ends out of lives; stars for how far it went
+  var k = kit.setup.tier, n = run.cleared, better = !hi[k] || run.score > hi[k], most = !hi.Xn || n > hi.Xn;
+  if (better) hi[k] = run.score; if (most) hi.Xn = n; kit.store('cp-hideaway-hi', hi);
+  var stars = n >= 20 ? 3 : n >= 10 ? 2 : 1;
+  kit.finish({ won: n > 0, stars: stars, title: 'Run over · ' + n + (n === 1 ? ' board' : ' boards'),
+    text: (n ? 'You cleared ' + n + (n === 1 ? ' board' : ' boards') + ' before the last life went.' : 'No boards cleared this time.') + ' The animals you missed are showing. Stars: 1 board for one, 10 for two, 20 for three.',
+    stats: [['Score', run.score + (better ? ' (highest)' : '')], ['Boards cleared', n + (most && n ? ' (most)' : '')], ['Perfect boards', run.perfect], ['Wrong lifts', run.mistakes], ['Highest score', hi[k]], ['Most boards', hi.Xn || 0]] });
+}
+
+/* ---------- Challenge switches in the Difficulty file ---------- */
+function challengeSwitches() {
+  var box = document.getElementById('k-tiers'); if (!box) return; var body = box.closest('.fbody'), best = document.getElementById('k-best');
+  var g = document.createElement('div'); g.className = 'group'; g.innerHTML = '<span class="label">Challenges that can come up</span><div class="chips" id="hw-chal"></div><p class="hint" id="hw-chalhint"></p>';
+  body.insertBefore(g, best);
+  if (!kit.setup.chal) kit.setup.chal = {};
+  function draw() { var c = document.getElementById('hw-chal'); c.innerHTML = '';
+    Object.keys(CHALLENGES).forEach(function (k) { var b = document.createElement('button'); b.type = 'button'; b.textContent = CHALLENGES[k].icon + ' ' + CHALLENGES[k].name; b.setAttribute('aria-pressed', String(chalOn(k)));
+      b.onclick = function () { kit.setup.chal[k] = !chalOn(k); kit.store('cp-hideaway-setup', kit.setup); draw(); }; c.appendChild(b); });
+    var off = Object.keys(CHALLENGES).filter(function (k) { return !chalOn(k); });
+    document.getElementById('hw-chalhint').textContent = (off.length === 5 ? 'All challenges off: plain boards only.' : off.length ? 'Switched off: ' + off.map(function (k) { return CHALLENGES[k].name; }).join(', ') + '.' : 'Tap a challenge to switch it off.') +
+      ' Hard always plays without automatic crosses.'; }
+  draw();
 }
 
 /* ---------- Marks ---------- */
@@ -276,10 +310,10 @@ window.CPKit.start({
   buttons: [['hint', 'Hint'], ['undo', 'Undo']],
   view: { yaw: 0, pitch: 1.2, dist: 13.2, y: 0, tableR: 6.2, minPitch: 0.45 },
   bestText: function (b) { return 'Best finished run: ' + b + ' points.'; },
-  init: function (k) { kit = k; },
+  init: function (k) { kit = k; challengeSwitches(); },
   newGame: function (k, o) {
-    if (o.demo) { run = { level: 1, score: 0, lives: 3, N: 6 }; demo(); return; }
-    run = { level: 1, score: 0, lives: tier().lives, mistakes: 0, cleared: 0, perfect: 0, N: 0 };
+    if (o.demo) { run = { level: 1, score: 0, lives: 3, N: 6, seen: {} }; demo(); return; }
+    run = { level: 1, score: 0, lives: tier().lives, mistakes: 0, cleared: 0, perfect: 0, N: 0, seen: {} };
     startLevel(1);
   },
   button: function (id) {
