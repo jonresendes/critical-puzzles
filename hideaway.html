@@ -40,6 +40,13 @@
 .hw-sw2 { flex: none; font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; padding: 3px 10px; border-radius: 99px; background: var(--good); color: #15131d; }
 .hw-ch.off .hw-sw2 { background: transparent; color: var(--muted); border: 1px solid var(--line); }
 .hw-chtext { display: block; color: var(--muted); font-size: 13.5px; line-height: 1.4; }
+.hw-pic { display: block; width: 100%; height: 100%; border-radius: 8px; background: center / cover no-repeat; box-shadow: 0 0 0 2px #fff inset; }
+.hw-pics { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin: 6px 0 10px; }
+.hw-pics:empty { display: none; }
+.hw-thumb { position: relative; aspect-ratio: 1; border-radius: 10px; background: center / cover no-repeat; border: 1px solid var(--line); }
+.hw-thumb button { position: absolute; top: -6px; right: -6px; width: 24px; height: 24px; border-radius: 50%; border: 0; padding: 0; font-size: 12px; line-height: 24px;
+  background: var(--panel); color: var(--ink); box-shadow: 0 0 0 1px var(--line); cursor: pointer; }
+.hw-add { display: inline-block; cursor: pointer; }
 @media (prefers-reduced-motion: reduce) { .hw-sw.got { animation: none; } }
 </style>
 </head>

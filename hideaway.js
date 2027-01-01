@@ -55,8 +55,29 @@ function stats() { kit.stat('level', endless() ? run.level : run.level + '/' + L
   kit.stat('time', !lv || lv.demo ? '0:00' : lv.ch.clock ? kit.clock(lv.timeLeft) : kit.clock(lv.secs)); var u = kit.button('undo'); if (u) u.disabled = !undo.length; }
 function addScore(n) { run.score = Math.max(0, run.score + Math.round(n)); stats(); }
 
+/* ---------- Your own pictures ----------
+   Up to ten pictures can hide under the tiles instead of animals. Each is cropped to a square, shrunk to 256 px
+   and kept on the device. In a game an entry of the animal list is either an emoji or 'pic:<n>'. */
+var MAX_PICS = 10, pics = (function () { try { return JSON.parse(localStorage.getItem('cp-hideaway-pics')) || []; } catch (e) { return []; } })();
+function isPic(a) { return typeof a === 'string' && a.indexOf('pic:') === 0; }
+function picURL(a) { return pics[+a.slice(4)] || ''; }
+function savePics() { try { localStorage.setItem('cp-hideaway-pics', JSON.stringify(pics)); return true; } catch (e) { return false; } }
+function zoo(n) { // n different things to hide: your pictures first (in random order), topped up with wild animals
+  if (kit.setup.zoo !== 'mine') return kit.shuffle(ANIMALS[kit.setup.zoo].slice()).slice(0, n);
+  var mine = kit.shuffle(pics.map(function (_, i) { return 'pic:' + i; })).slice(0, n);
+  return mine.concat(kit.shuffle(ANIMALS.wild.slice()).slice(0, n - mine.length));
+}
+function nameOf(a) { return isPic(a) ? '📷' : a; }
+
 /* ---------- Textures ---------- */
 var texCache = {};
+function tokenTex(a) { return isPic(a) ? picTex(a) : emojiTex(a); }
+function picTex(a) { var key = a + ':' + picURL(a).length; if (texCache[key]) return texCache[key];
+  var c = document.createElement('canvas'); c.width = c.height = 256; var t = new T3.CanvasTexture(c); t.encoding = T3.sRGBEncoding; texCache[key] = t;
+  var img = new Image(); img.onload = function () { var x = c.getContext('2d'), r = 104;
+    x.save(); x.shadowColor = 'rgba(0,0,0,0.5)'; x.shadowBlur = 14; x.shadowOffsetY = 5; x.fillStyle = '#fff'; x.beginPath(); x.arc(128, 124, r + 10, 0, 7); x.fill(); x.restore();
+    x.save(); x.beginPath(); x.arc(128, 124, r, 0, 7); x.clip(); x.drawImage(img, 128 - r, 124 - r, r * 2, r * 2); x.restore(); t.needsUpdate = true; };
+  img.src = picURL(a); return t; }
 function emojiTex(e) { if (texCache[e]) return texCache[e];
   return (texCache[e] = kit.canvasTex(128, function (x, s) { x.clearRect(0, 0, s, s); x.font = '96px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
     x.shadowColor = 'rgba(0,0,0,0.45)'; x.shadowBlur = 8; x.shadowOffsetY = 3; x.fillText(e, s / 2, s / 2 + 6); })); }
@@ -115,7 +136,7 @@ function tint(i) { var t = tiles[i]; t.m.material.color.copy(t.base).multiplySca
 function legend() {
   if (!lv || lv.demo) return;
   var html = '<div class="hw-legend" aria-label="Colours and their animals">' + lv.colors.map(function (c, g) { var f = lv.found[g] !== undefined;
-      return '<span class="hw-sw' + (f ? ' got' : '') + '" style="--c:#' + ('00000' + c.toString(16)).slice(-6) + '" title="' + (f ? 'Found' : 'Still hidden') + '">' + (f ? lv.animals[g] : '') + '</span>'; }).join('') + '</div><div class="sep"></div>' +
+      return '<span class="hw-sw' + (f ? ' got' : '') + '" style="--c:#' + ('00000' + c.toString(16)).slice(-6) + '" title="' + (f ? 'Found' : 'Still hidden') + '">' + (f ? (isPic(lv.animals[g]) ? '<i class="hw-pic" style="background-image:url(' + picURL(lv.animals[g]) + ')"></i>' : lv.animals[g]) : '') + '</span>'; }).join('') + '</div><div class="sep"></div>' +
     (lv.ch.fog ? '<button type="button" data-act="lantern" aria-pressed="' + lantern + '">🏮 Lantern</button>' : '');
   kit.pad(html);
 }
@@ -137,7 +158,7 @@ function autoSetting() { return tier().auto && kit.setup.auto === 'on'; }
 
 function startLevel(level) {
   var t = tier(), N = t.endless ? 10 : Math.min(10, t.startN + Math.floor((level - 1) / 3)), lg = t.logic(level), b = GEN.make(N, lg[0], lg[1]);
-  var animals = kit.shuffle(ANIMALS[kit.setup.zoo].slice()).slice(0, N), colors = kit.shuffle(COLORS.slice()).slice(0, N);
+  var animals = zoo(N), colors = kit.shuffle(COLORS.slice()).slice(0, N);
   lv = { N: N, reg: b.reg, cols: b.cols, rating: b.level, animals: animals, colors: colors, state: new Uint8Array(N * N), fog: new Uint8Array(N * N), found: {},
          ch: pickChallenges(level), mistakes: 0, streak: 0, hints: 0, lanterns: 0, timeLeft: 0, secs: 0, prevN: run.N };
   lv.sol = new Uint8Array(N * N); b.cols.forEach(function (c, y) { lv.sol[y * N + c] = 1; });
@@ -178,7 +199,7 @@ function found(i) {
   if (autoOn()) GEN.blocked(N, lv.reg, i).forEach(function (j) { if (lv.state[j] === CELL.EMPTY || lv.state[j] === CELL.MARK) lv.state[j] = CELL.AUTO; });
   paintAll();
   var left = N - Object.keys(lv.found).length;
-  kit.say(lv.animals[g] + ' found! +' + Math.round(pts) + (lv.streak > 1 ? ' · streak ' + lv.streak : '') + (left ? ' · ' + left + ' still hiding.' : ''));
+  kit.say(nameOf(lv.animals[g]) + ' found! +' + Math.round(pts) + (lv.streak > 1 ? ' · streak ' + lv.streak : '') + (left ? ' · ' + left + ' still hiding.' : ''));
   if (!left) setTimeout(clearLevel, 650);
 }
 function wrong(i) {
@@ -194,7 +215,7 @@ function loseLife(n, why) {
 function shake() { var x0 = board.position.x; kit.tween(0.35, function (e, k) { board.position.x = x0 + Math.sin(k * 30) * 0.08 * (1 - k); }, function () { board.position.x = x0; }); }
 function showAnimal(i, opacity) {
   var t = tiles[i], g = lv.reg[i], U = unit(lv.N); if (t.sprite) return;
-  var sp = new T3.Sprite(new T3.SpriteMaterial({ map: emojiTex(lv.animals[g]), transparent: true, opacity: opacity, depthWrite: false })); sp.center.set(0.5, 0.42); sp.position.y = TILE_H + U * 0.3; sp.renderOrder = 3;
+  var sp = new T3.Sprite(new T3.SpriteMaterial({ map: tokenTex(lv.animals[g]), transparent: true, opacity: opacity, depthWrite: false })); sp.center.set(0.5, 0.42); sp.position.y = TILE_H + U * 0.3; sp.renderOrder = 3;
   sp.scale.set(0.01, 0.01, 1); t.g.add(sp); t.sprite = sp; var size = U * 0.95;
   kit.tween(0.45, function (e, k) { var s = size * (k < 0.7 ? k / 0.7 * 1.18 : 1.18 - (k - 0.7) / 0.3 * 0.18); sp.scale.set(s, s, 1); });
 }
@@ -236,6 +257,36 @@ function finishEndless() { // an endless run always ends out of lives; stars for
   kit.finish({ won: n > 0, stars: stars, title: 'Run over · ' + n + (n === 1 ? ' board' : ' boards'),
     text: (n ? 'You cleared ' + n + (n === 1 ? ' board' : ' boards') + ' before the last life went.' : 'No boards cleared this time.') + ' The animals you missed are showing. Stars: 1 board for one, 10 for two, 20 for three.',
     stats: [['Score', run.score + (better ? ' (highest)' : '')], ['Boards cleared', n + (most && n ? ' (most)' : '')], ['Perfect boards', run.perfect], ['Wrong lifts', run.mistakes], ['Highest score', hi[k]], ['Most boards', hi.Xn || 0]] });
+}
+
+/* ---------- The picture picker in the Tiles file ---------- */
+function picturePicker() {
+  var zooBox = document.getElementById('k-x-zoo'); if (!zooBox) return; var grp = zooBox.closest('.group');
+  var g = document.createElement('div'); g.className = 'group'; grp.parentNode.insertBefore(g, grp.nextSibling);
+  g.innerHTML = '<span class="label">My pictures</span><div class="hw-pics" id="hw-pics"></div>' +
+    '<label class="hw-add btn" id="hw-add">＋ Add pictures<input type="file" accept="image/*" multiple hidden id="hw-file"></label>' +
+    '<p class="hint" id="hw-pichint"></p>';
+  var file = document.getElementById('hw-file');
+  function hintText(msg) { document.getElementById('hw-pichint').textContent = msg || ('Up to ' + MAX_PICS + '. Each is cropped to a square from its centre and kept on this device only. Adding a picture picks "My pictures" above.'); }
+  function refresh() { var h = document.getElementById('k-xh-zoo'); if (h) h.textContent = kit.setup.zoo === 'mine' ? (pics.length ? pics.length + (pics.length === 1 ? ' picture' : ' pictures') + ' will hide under the tiles' + (pics.length < 10 ? '; on bigger grids wild animals fill the gaps.' : '.') : 'Add some pictures below. Until then, wild animals hide instead.') : '';
+    if (kit.setup.zoo === 'mine') demo(); }
+  function draw() { var box = document.getElementById('hw-pics'); box.innerHTML = '';
+    pics.forEach(function (u, i) { var d = document.createElement('div'); d.className = 'hw-thumb'; d.style.backgroundImage = 'url(' + u + ')';
+      var x = document.createElement('button'); x.type = 'button'; x.textContent = '✕'; x.setAttribute('aria-label', 'Remove picture ' + (i + 1));
+      x.onclick = function () { pics.splice(i, 1); savePics(); texCache = {}; draw(); refresh(); hintText(); }; d.appendChild(x); box.appendChild(d); });
+    document.getElementById('hw-add').style.display = pics.length >= MAX_PICS ? 'none' : ''; }
+  file.onchange = function () { var list = Array.prototype.slice.call(file.files || []).slice(0, MAX_PICS - pics.length), left = list.length, bad = 0; file.value = '';
+    if (!left) return; hintText('Adding…');
+    list.forEach(function (f) { var url = URL.createObjectURL(f), img = new Image();
+      img.onload = function () { var c = document.createElement('canvas'); c.width = c.height = 256; var side = Math.min(img.naturalWidth, img.naturalHeight);
+        c.getContext('2d').drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, 256, 256); URL.revokeObjectURL(url);
+        pics.push(c.toDataURL('image/jpeg', 0.85)); done(); };
+      img.onerror = function () { URL.revokeObjectURL(url); bad++; done(); }; img.src = url; });
+    function done() { if (--left) return;
+      if (!savePics()) { pics = pics.slice(0, Math.max(0, pics.length - list.length)); hintText('There is no room left on this device to keep those pictures.'); draw(); return; }
+      if (kit.setup.zoo !== 'mine') { var b = Array.prototype.filter.call(document.querySelectorAll('#k-x-zoo button'), function (x) { return x.textContent === 'My pictures'; })[0]; if (b) b.click(); }
+      texCache = {}; draw(); refresh(); hintText(bad ? bad + (bad === 1 ? ' file was' : ' files were') + ' not a picture this phone can read.' : ''); } };
+  draw(); hintText();
 }
 
 /* ---------- Challenge switches in the Difficulty file ---------- */
@@ -288,8 +339,8 @@ function give(st) {
 
 /* ---------- Setup preview ---------- */
 function demo() {
-  var b = GEN.make(6, 1, 2, 4242), colors = COLORS.slice(0, 6), zoo = ANIMALS[kit.setup.zoo];
-  lv = { N: 6, reg: b.reg, cols: b.cols, animals: zoo.slice(0, 6), colors: colors, state: new Uint8Array(36), fog: new Uint8Array(36), found: {}, ch: {}, demo: true };
+  var b = GEN.make(6, 1, 2, 4242), colors = COLORS.slice(0, 6);
+  lv = { N: 6, reg: b.reg, cols: b.cols, animals: zoo(6), colors: colors, state: new Uint8Array(36), fog: new Uint8Array(36), found: {}, ch: {}, demo: true };
   build(b); [0, 3].forEach(function (y) { var i = y * 6 + b.cols[y]; lv.state[i] = CELL.FOUND; showAnimal(i, 1); GEN.blocked(6, b.reg, i).forEach(function (j) { if (!lv.state[j]) lv.state[j] = CELL.AUTO; }); });
   lv.state[2 * 6 + ((b.cols[2] + 3) % 6)] = lv.state[2 * 6 + ((b.cols[2] + 3) % 6)] || CELL.WRONG; paintAll();
 }
@@ -305,13 +356,14 @@ window.CPKit.start({
   extras: [
     { key: 'auto', label: 'Automatic crosses', file: 'tier', list: [['on', 'On'], ['off', 'Off']], def: 'on',
       hint: function (v) { return kit && kit.setup.tier === 'H' ? 'Hard never crosses tiles for you.' : v === 'on' ? 'Finding an animal crosses out every tile it rules out.' : 'You cross out tiles yourself. Bare paws can no longer come up as a challenge.'; } },
-    { key: 'zoo', label: 'Animals', list: [['wild', 'Wild'], ['farm', 'Farm'], ['sea', 'Sea'], ['mix', 'All mixed']], def: 'wild' }
+    { key: 'zoo', label: 'Animals', list: [['wild', 'Wild'], ['farm', 'Farm'], ['sea', 'Sea'], ['mix', 'All mixed'], ['mine', 'My pictures']], def: 'wild',
+      hint: function (v) { return v !== 'mine' ? '' : !pics.length ? 'Add some pictures below. Until then, wild animals hide instead.' : pics.length + (pics.length === 1 ? ' picture' : ' pictures') + ' will hide under the tiles' + (pics.length < 10 ? '; on bigger grids wild animals fill the gaps.' : '.'); } }
   ],
   stats: [['level', 'Den'], ['score', 'Score'], ['lives', 'Lives'], ['time', 'Time']],
   buttons: [['hint', 'Hint'], ['undo', 'Undo']],
   view: { yaw: 0, pitch: 1.2, dist: 13.2, y: 0, tableR: 6.2, minPitch: 0.45 },
   bestText: function (b) { return 'Best finished run: ' + b + ' points.'; },
-  init: function (k) { kit = k; challengeSwitches(); },
+  init: function (k) { kit = k; challengeSwitches(); picturePicker(); },
   newGame: function (k, o) {
     if (o.demo) { run = { level: 1, score: 0, lives: 3, N: 6, seen: {} }; demo(); return; }
     run = { level: 1, score: 0, lives: tier().lives, mistakes: 0, cleared: 0, perfect: 0, N: 0, seen: {} };
